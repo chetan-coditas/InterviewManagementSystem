@@ -23,6 +23,7 @@ export type ErrorCode =
   | "PHOTO_INVALID"
   | "INVALID_CREDENTIALS"
   | "ACCOUNT_DISABLED"
+  | "RATE_LIMITED"
   | "INTERNAL_ERROR";
 
 const STATUS_BY_CODE: Record<ErrorCode, number> = {
@@ -50,6 +51,7 @@ const STATUS_BY_CODE: Record<ErrorCode, number> = {
   PHOTO_INVALID: 422,
   INVALID_CREDENTIALS: 401,
   ACCOUNT_DISABLED: 403,
+  RATE_LIMITED: 429,
   INTERNAL_ERROR: 500,
 };
 

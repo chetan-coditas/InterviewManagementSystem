@@ -34,15 +34,20 @@ export function eventStatusAfter(type: VisitEventType): VisitStatus {
   return STATUS_AFTER_EVENT[type];
 }
 
-/** Deadline frozen from the actual interview start + the duration snapshot. */
+/**
+ * Deadline frozen from the actual interview start (or, when security never
+ * starts the interview, from check-in) plus the duration snapshot.
+ */
 export function deadlineFor(visit: Visit): Date | null {
-  if (visit.interviewStartAt === null || visit.durationSnapshotMinutes === null) return null;
-  return new Date(visit.interviewStartAt.getTime() + visit.durationSnapshotMinutes * 60_000);
+  if (visit.durationSnapshotMinutes === null) return null;
+  const startedAt = visit.interviewStartAt ?? visit.checkInAt;
+  if (startedAt === null) return null;
+  return new Date(startedAt.getTime() + visit.durationSnapshotMinutes * 60_000);
 }
 
-/** Strictly after the deadline and the candidate has not returned or exited. */
+/** Strictly after the deadline while the candidate is still inside. */
 export function isVisitOverdue(visit: Visit, now: Date): boolean {
-  if (visit.status !== "IN_INTERVIEW") return false;
+  if (visit.status !== "INSIDE" && visit.status !== "IN_INTERVIEW") return false;
   const deadline = deadlineFor(visit);
   return deadline !== null && now.getTime() > deadline.getTime();
 }

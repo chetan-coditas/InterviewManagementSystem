@@ -3,10 +3,15 @@ import type { Server } from "node:http";
 import { createApp, type App } from "../src/server/app.ts";
 import { createServer as buildServer } from "../src/server/http/server.ts";
 import type { Candidate, Interview, User, Visit } from "../src/domain/types.ts";
-import type { Store } from "../src/server/store.ts";
+import type { SeedUser, Store } from "../src/server/store.ts";
 
 export const TZ = "Asia/Kolkata";
 export const DEFAULT_NOW = "2026-06-15T04:00:00.000Z"; // 09:30 in Asia/Kolkata
+
+export const TEST_USERS: SeedUser[] = [
+  { username: "hr", password: "hr12345", displayName: "HR Admin", role: "HR_ADMIN" },
+  { username: "security", password: "security12345", displayName: "Front Desk Security", role: "SECURITY" },
+];
 
 export interface TestClock {
   now: () => Date;
@@ -43,7 +48,7 @@ export interface Setup {
 
 export function setup(options: { now?: string; timezone?: string } = {}): Setup {
   const clock = makeClock(options.now ?? DEFAULT_NOW);
-  const app = createApp({ clock: clock.now, timezone: options.timezone ?? TZ });
+  const app = createApp({ clock: clock.now, timezone: options.timezone ?? TZ, users: TEST_USERS });
   const store = app.ctx.store;
   const hr = store.users.find((user) => user.role === "HR_ADMIN")!;
   const security = store.users.find((user) => user.role === "SECURITY")!;
@@ -103,8 +108,23 @@ export function book(
   return { candidate, interview, visit };
 }
 
+export const JPEG_BYTES = Buffer.concat([
+  Buffer.from([0xff, 0xd8, 0xff, 0xe0]),
+  Buffer.from("fake-jpeg-image-bytes"),
+]);
+export const PNG_BYTES = Buffer.concat([
+  Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+  Buffer.from("fake-png-image-bytes"),
+]);
+export const WEBP_BYTES = Buffer.concat([
+  Buffer.from("RIFF"),
+  Buffer.from([0x1a, 0x00, 0x00, 0x00]),
+  Buffer.from("WEBPVP8 "),
+  Buffer.from("fake-webp-image-bytes"),
+]);
+
 export const PHOTO = {
-  data: Buffer.from("fake-jpeg-image-bytes"),
+  data: JPEG_BYTES,
   mimeType: "image/jpeg",
 };
 

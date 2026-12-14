@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { AppError } from "../src/lib/errors.ts";
-import { addDays, book, makeCandidate, setup, today } from "./helpers.ts";
+import { PHOTO, addDays, book, makeCandidate, setup, today } from "./helpers.ts";
 
 function codeOf(fn: () => unknown): string {
   try {
@@ -194,11 +194,11 @@ describe("interview scheduling", () => {
   it("freezes bookings once the interview has started but prevents cancelling after entry", () => {
     const ctx = setup();
     const booking = book(ctx);
-    ctx.app.visits.entry(ctx.security, booking.visit.id, {
-      data: Buffer.from("photo"),
-      mimeType: "image/jpeg",
-    });
+    ctx.app.visits.entry(ctx.security, booking.visit.id, PHOTO);
     expect(codeOf(() => ctx.app.interviews.cancel(ctx.hr, booking.interview.id))).toBe("CONFLICT:409");
+    expect(
+      codeOf(() => ctx.app.interviews.update(ctx.hr, booking.interview.id, { startTime: "11:00" })),
+    ).toBe("ALREADY_STARTED:409");
     ctx.app.visits.start(ctx.security, booking.visit.id);
     expect(
       codeOf(() => ctx.app.interviews.update(ctx.hr, booking.interview.id, { startTime: "11:00" })),

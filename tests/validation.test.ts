@@ -157,17 +157,42 @@ describe("interview validation", () => {
 });
 
 describe("photo validation", () => {
-  const valid = { data: Buffer.from("image-bytes"), mimeType: "image/jpeg" };
+  const jpeg = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10]);
+  const png = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+  const webp = Buffer.concat([
+    Buffer.from("RIFF"),
+    Buffer.from([0x1a, 0x00, 0x00, 0x00]),
+    Buffer.from("WEBPVP8 "),
+  ]);
+  const valid = { data: jpeg, mimeType: "image/jpeg" };
 
   it("accepts a JPEG, PNG or WebP buffer", () => {
     expect(validatePhoto(valid).mimeType).toBe("image/jpeg");
-    expect(validatePhoto({ ...valid, mimeType: "image/png" }).mimeType).toBe("image/png");
-    expect(validatePhoto({ ...valid, mimeType: "image/webp" }).mimeType).toBe("image/webp");
+    expect(validatePhoto({ data: png, mimeType: "image/png" }).mimeType).toBe("image/png");
+    expect(validatePhoto({ data: webp, mimeType: "image/webp" }).mimeType).toBe("image/webp");
   });
 
   it("accepts a base64 string", () => {
-    const photo = validatePhoto({ data: Buffer.from("abc").toString("base64"), mimeType: "image/png" });
-    expect(photo.data.toString()).toBe("abc");
+    const photo = validatePhoto({ data: png.toString("base64"), mimeType: "image/png" });
+    expect(photo.data.toString("base64")).toBe(png.toString("base64"));
+  });
+
+  it("rejects bytes that do not match the declared image type", () => {
+    expect(
+      expectAppError(() => validatePhoto({ ...valid, data: png }), "PHOTO_INVALID").fields,
+    ).toHaveProperty("photo");
+    expect(
+      expectAppError(
+        () => validatePhoto({ data: Buffer.from("not-an-image"), mimeType: "image/jpeg" }),
+        "PHOTO_INVALID",
+      ).fields,
+    ).toHaveProperty("photo");
+    expect(
+      expectAppError(
+        () => validatePhoto({ data: "not base64!!", mimeType: "image/jpeg" }),
+        "PHOTO_INVALID",
+      ).fields,
+    ).toHaveProperty("photo");
   });
 
   it("rejects a missing or empty photo", () => {

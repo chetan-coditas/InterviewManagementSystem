@@ -187,10 +187,10 @@ export function updateInterview(
     throw new AppError("CONFLICT", `Interview ${id} is ${interview.status} and cannot be edited.`);
   }
   const visit = findVisitByInterview(ctx.store, id);
-  if (visit && visit.interviewStartAt !== null) {
+  if (visit && (visit.status !== "EXPECTED" || visit.checkInAt !== null)) {
     throw new AppError(
       "ALREADY_STARTED",
-      "The interview has already started; interview bookings are frozen.",
+      "The candidate has already checked in; interview bookings are frozen.",
     );
   }
 

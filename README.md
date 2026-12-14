@@ -7,8 +7,7 @@ An internal web application for HR admins and front-desk security to run the int
 ```bash
 npm install
 npm start            # http://localhost:3000 (API + server-rendered dashboard)
-npm run worker       # optional: separate 30s overdue scanner
-npm test             # Vitest suite (117 tests)
+npm test             # Vitest suite
 npm run typecheck    # strict TypeScript check (same as npm run lint)
 ```
 
@@ -21,13 +20,20 @@ Environment variables:
 | `WORKER_INTERVAL_MS` | `30000` | Overdue scan interval (minimum 1000) |
 | `DISABLE_WORKER` | unset | Set to `1` to run the web app without its in-process scanner |
 | `FIXED_CLOCK` | unset | ISO instant used as a fixed server clock (demo/testing) |
+| `IMS_SEED_DEV_USERS` | unset | Set to `1` in development to seed the two accounts below from env (ignored when `NODE_ENV=production`) |
+| `IMS_HR_USERNAME` / `IMS_HR_PASSWORD` | unset | HR admin credentials used only when development seeding is enabled |
+| `IMS_SECURITY_USERNAME` / `IMS_SECURITY_PASSWORD` | unset | Security credentials used only when development seeding is enabled |
 
-Demo accounts (created on startup):
+No accounts are created by default, no passwords are embedded in source or rendered in the UI, and no credentials are printed at startup. For local development, provide your own values explicitly:
 
-- `hr` / `hr12345` — `HR_ADMIN`
-- `security` / `security12345` — `SECURITY`
+```bash
+IMS_SEED_DEV_USERS=1 \
+IMS_HR_USERNAME=hr IMS_HR_PASSWORD='<choose-a-password>' \
+IMS_SECURITY_USERNAME=security IMS_SECURITY_PASSWORD='<choose-a-password>' \
+npm run dev
+```
 
-Data is held in an in-memory store so the application and its tests run with no database or external services. The store is behind the `Store` interface in `src/server/store.ts`; a PostgreSQL/Prisma adapter can replace it without changing domain services or HTTP handlers. Restarting the process resets the data.
+Data is held in an in-memory store so the application and its tests run with no database or external services. The store is behind the `Store` interface in `src/server/store.ts`; a PostgreSQL/Prisma adapter can replace it without changing domain services or HTTP handlers. Restarting the process resets the data. Because the store is per-process in-memory, there is no standalone worker: the overdue/no-show scanner runs in-process with the web server (disable it with `DISABLE_WORKER=1`).
 
 ## What it does
 
@@ -106,12 +112,15 @@ Server-rendered pages: `/login`, `/hr/dashboard`, `/hr/candidates`, `/hr/intervi
 
 ### Entry photo formats
 
+Cookie-authenticated writes must include a same-origin `Origin` header. Bearer-token clients are exempt.
+
 ```bash
 # multipart (browser form / curl -F)
-curl -b cookies -F photo=@capture.jpg http://localhost:3000/api/visits/V-0001/entry
+curl -b cookies -H 'origin: http://localhost:3000' -F photo=@capture.jpg \
+  http://localhost:3000/api/visits/V-0001/entry
 
 # JSON base64
-curl -b cookies -H 'content-type: application/json' \
+curl -b cookies -H 'origin: http://localhost:3000' -H 'content-type: application/json' \
   -d '{"data":"<base64>","mimeType":"image/jpeg"}' \
   http://localhost:3000/api/visits/V-0001/entry
 ```
@@ -123,8 +132,12 @@ JPEG, PNG and WebP up to 5 MB are accepted. A missing/invalid photo records no e
 - **Server time only.** Clients never supply event timestamps; the clock is injectable for deterministic tests.
 - **"Today" and slot wall-times use `OFFICE_TZ`.** Deadlines are absolute UTC instants, so DST and midnight do not wrap silently. Slots that would run past midnight are rejected; a slot ending exactly at `00:00` is allowed.
 - **Overdue is strict.** Returning at exactly `start + duration` is on time.
+- **Never-started visits still count.** If security checks a candidate in but never starts the interview, the deadline runs from check-in.
 - **Late starts use the actual start**, not the booked start, for the deadline.
 - **Duration snapshot.** Changing a booking after entry is blocked; even a forced change cannot move an existing deadline.
+- **Interview status advances.** RETURN or any EXIT closes the booking as `COMPLETED`; the dashboard's completed panel is driven by that status (early exits are marked incomplete).
+- **Uploads are sniffed.** JPEG/PNG/WebP magic bytes must match the declared type; malformed base64/multipart bodies are rejected and photos are served with `X-Content-Type-Options: nosniff`.
+- **Cookie writes require Origin.** Cookie-authenticated mutations are rejected without a same-origin `Origin`; logout is a POST.
 - **Visit attribution.** A visit open across midnight stays "inside" and its daily log entry stays on the day it actually entered.
 - **Audit trail.** Every mutation appends an `AuditLog` row; there are no update/delete endpoints for audit history.
 

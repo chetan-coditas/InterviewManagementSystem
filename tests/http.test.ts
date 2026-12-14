@@ -1,6 +1,8 @@
 import { afterEach, describe, expect, it } from "vitest";
 import type { Server } from "node:http";
 import {
+  JPEG_BYTES,
+  PNG_BYTES,
   loginHttp,
   request,
   setup,
@@ -64,6 +66,52 @@ describe("HTTP API", () => {
     const { token } = await loginHttp(baseUrl);
     expect((await request(baseUrl, "/api/auth/logout", { method: "POST", token })).status).toBe(200);
     expect((await request(baseUrl, "/api/auth/me", { token })).status).toBe(401);
+  });
+
+  it("rate-limits repeated failed sign-ins", async () => {
+    const { baseUrl } = await boot();
+    for (let attempt = 0; attempt < 5; attempt += 1) {
+      const failed = await request(baseUrl, "/api/auth/login", {
+        method: "POST",
+        body: { username: "hr", password: "wrong" },
+      });
+      expect(failed.status).toBe(401);
+    }
+    const blocked = await request(baseUrl, "/api/auth/login", {
+      method: "POST",
+      body: { username: "hr", password: "hr12345" },
+    });
+    expect(blocked.status).toBe(429);
+    expect(blocked.json.error.code).toBe("RATE_LIMITED");
+  });
+
+  it("requires Origin for cookie-authenticated writes and only logs out via POST", async () => {
+    const { baseUrl } = await boot();
+    const { cookie } = await loginHttp(baseUrl);
+
+    const missingOrigin = await request(baseUrl, "/api/candidates", {
+      method: "POST",
+      cookie,
+      body: { fullName: "Asha Rao" },
+    });
+    expect(missingOrigin.status).toBe(403);
+
+    const sameOrigin = await request(baseUrl, "/api/candidates", {
+      method: "POST",
+      cookie,
+      headers: { origin: baseUrl },
+      body: { fullName: "Asha Rao" },
+    });
+    expect(sameOrigin.status).toBe(201);
+
+    expect((await request(baseUrl, "/logout", { cookie })).status).toBe(404);
+    const loggedOut = await request(baseUrl, "/logout", {
+      method: "POST",
+      cookie,
+      headers: { origin: baseUrl },
+    });
+    expect(loggedOut.status).toBe(303);
+    expect((await request(baseUrl, "/api/auth/me", { cookie })).status).toBe(401);
   });
 
   it("forbids the wrong role in both directions", async () => {
@@ -142,7 +190,7 @@ describe("HTTP API", () => {
     const entry = await request(baseUrl, `/api/visits/${visitId}/entry`, {
       method: "POST",
       token: security.token,
-      body: { data: Buffer.from("fake-jpeg").toString("base64"), mimeType: "image/jpeg" },
+      body: { data: JPEG_BYTES.toString("base64"), mimeType: "image/jpeg" },
     });
     expect(entry.status).toBe(201);
     expect(entry.json.visit.status).toBe("INSIDE");
@@ -150,7 +198,7 @@ describe("HTTP API", () => {
     const duplicate = await request(baseUrl, `/api/visits/${visitId}/entry`, {
       method: "POST",
       token: security.token,
-      body: { data: Buffer.from("other").toString("base64"), mimeType: "image/png" },
+      body: { data: PNG_BYTES.toString("base64"), mimeType: "image/png" },
     });
     expect(duplicate.status).toBe(200);
     expect(duplicate.json.duplicate).toBe(true);
@@ -214,7 +262,7 @@ describe("HTTP API", () => {
       },
     });
     const form = new FormData();
-    form.append("photo", new Blob([Buffer.from("multipart-photo")], { type: "image/jpeg" }), "capture.jpg");
+    form.append("photo", new Blob([JPEG_BYTES], { type: "image/jpeg" }), "capture.jpg");
     const entry = await request(baseUrl, `/api/visits/${interview.json.visitId}/entry`, {
       method: "POST",
       token: security.token,
@@ -228,7 +276,8 @@ describe("HTTP API", () => {
     });
     expect(photoResponse.status).toBe(200);
     expect(photoResponse.headers.get("content-type")).toBe("image/jpeg");
-    expect(Buffer.from(await photoResponse.arrayBuffer()).toString()).toBe("multipart-photo");
+    expect(photoResponse.headers.get("x-content-type-options")).toBe("nosniff");
+    expect(Buffer.from(await photoResponse.arrayBuffer())).toEqual(JPEG_BYTES);
   });
 
   it("rejects an invalid photo and a cross-origin write", async () => {

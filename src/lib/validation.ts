@@ -250,6 +250,41 @@ export function validateInterviewPatch(input: unknown): InterviewPatch {
   return patch;
 }
 
+function decodeBase64Strict(value: string): Buffer | null {
+  const normalized = value.replace(/\s+/g, "");
+  if (normalized.length === 0 || normalized.length % 4 !== 0) return null;
+  if (!/^[A-Za-z0-9+/]+={0,2}$/.test(normalized)) return null;
+  return Buffer.from(normalized, "base64");
+}
+
+/** Detect the real image type from its signature instead of trusting the client. */
+function detectImageMime(data: Buffer): string | null {
+  if (data.length >= 3 && data[0] === 0xff && data[1] === 0xd8 && data[2] === 0xff) {
+    return "image/jpeg";
+  }
+  if (
+    data.length >= 8 &&
+    data[0] === 0x89 &&
+    data[1] === 0x50 &&
+    data[2] === 0x4e &&
+    data[3] === 0x47 &&
+    data[4] === 0x0d &&
+    data[5] === 0x0a &&
+    data[6] === 0x1a &&
+    data[7] === 0x0a
+  ) {
+    return "image/png";
+  }
+  if (
+    data.length >= 12 &&
+    data.subarray(0, 4).toString("ascii") === "RIFF" &&
+    data.subarray(8, 12).toString("ascii") === "WEBP"
+  ) {
+    return "image/webp";
+  }
+  return null;
+}
+
 export function validatePhoto(input: unknown): PhotoInput {
   const raw = asRecord(input);
   const mimeType = typeof raw.mimeType === "string" ? raw.mimeType.toLowerCase().split(";")[0]!.trim() : "";
@@ -257,14 +292,7 @@ export function validatePhoto(input: unknown): PhotoInput {
   if (Buffer.isBuffer(raw.data)) data = raw.data;
   else if (raw.data instanceof Uint8Array) data = Buffer.from(raw.data);
   else if (typeof raw.data === "string") {
-    fieldsCheck: {
-      if (raw.data.length === 0) break fieldsCheck;
-      try {
-        data = Buffer.from(raw.data, "base64");
-      } catch {
-        data = null;
-      }
-    }
+    data = raw.data.length === 0 ? null : decodeBase64Strict(raw.data);
   }
 
   const fields: FieldErrors = {};
@@ -272,6 +300,12 @@ export function validatePhoto(input: unknown): PhotoInput {
   else if (data.length > MAX_PHOTO_BYTES) fields.photo = "Photo must be at most 5 MB.";
   if (!(ALLOWED_PHOTO_MIME_TYPES as readonly string[]).includes(mimeType)) {
     fields.photo = fields.photo ?? "Photo must be a JPEG, PNG or WebP image.";
+  }
+  const detected = data && data.length > 0 ? detectImageMime(data) : null;
+  if (data && data.length > 0 && detected === null) {
+    fields.photo = fields.photo ?? "Photo content is not a valid JPEG, PNG or WebP image.";
+  } else if (detected !== null && detected !== mimeType) {
+    fields.photo = fields.photo ?? "Photo content does not match its declared type.";
   }
   if (Object.keys(fields).length > 0) {
     throw new AppError("PHOTO_INVALID", "The captured photo is not valid.", fields);

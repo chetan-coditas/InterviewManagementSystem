@@ -47,6 +47,18 @@ describe("HR dashboard aggregations", () => {
     expect(dashboard.visitorList[0]?.bucket).toBe("INSIDE");
   });
 
+  it("treats a checked-in candidate who was never started as overdue after the slot", () => {
+    const ctx = setup();
+    const booking = book(ctx);
+    enter(ctx, booking.visit.id);
+    ctx.clock.advanceMinutes(16);
+    const dashboard = ctx.app.dashboard(ctx.hr);
+    expect(dashboard.counts.overdueCandidates).toBe(1);
+    expect(dashboard.overdueCandidates[0]?.id).toBe(booking.visit.id);
+    expect(dashboard.counts.openAlerts).toBe(1);
+    expect(dashboard.visitorList[0]?.bucket).toBe("IN_INTERVIEW_OVERDUE");
+  });
+
   it("shows an in-progress interview and then an overdue candidate", () => {
     const ctx = setup();
     const booking = book(ctx);
@@ -73,11 +85,16 @@ describe("HR dashboard aggregations", () => {
     ctx.clock.advanceMinutes(10);
     ctx.app.visits.return(ctx.security, booking.visit.id);
     const dashboard = ctx.app.dashboard(ctx.hr);
+    expect(booking.interview.status).toBe("COMPLETED");
+    expect(dashboard.counts.scheduledInterviews).toBe(0);
     expect(dashboard.counts.completedInterviews).toBe(1);
     expect(dashboard.counts.overdueCandidates).toBe(0);
     expect(dashboard.counts.insideCompany).toBe(0);
     expect(dashboard.visitorList[0]?.bucket).toBe("RETURNED");
     expect(dashboard.completedInterviews[0]?.id).toBe(booking.visit.id);
+    expect(
+      ctx.app.interviews.list(ctx.hr, { status: "COMPLETED" }).items.map((item) => item.id),
+    ).toEqual([booking.interview.id]);
   });
 
   it("keeps completed count after exit and marks early exits incomplete", () => {
@@ -100,8 +117,10 @@ describe("HR dashboard aggregations", () => {
     ctx.app.visits.exit(ctx.security, abandoned.visit.id);
 
     const dashboard = ctx.app.dashboard(ctx.hr);
-    expect(dashboard.counts.completedInterviews).toBe(1);
+    expect(dashboard.counts.completedInterviews).toBe(2);
     expect(dashboard.completedInterviews[0]?.id).toBe(done.visit.id);
+    expect(dashboard.completedInterviews[1]?.id).toBe(abandoned.visit.id);
+    expect(dashboard.completedInterviews[1]?.incomplete).toBe(true);
     const abandonedView = dashboard.visitorList.find((view) => view.id === abandoned.visit.id)!;
     expect(abandonedView.bucket).toBe("EXITED_INCOMPLETE");
     expect(abandonedView.incomplete).toBe(true);

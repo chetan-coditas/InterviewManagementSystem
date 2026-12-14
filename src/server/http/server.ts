@@ -107,16 +107,22 @@ function readRawBody(req: IncomingMessage): Promise<Buffer> {
   return new Promise((resolve, reject) => {
     const chunks: Buffer[] = [];
     let total = 0;
+    let tooLarge = false;
     req.on("data", (chunk: Buffer) => {
       total += chunk.length;
       if (total > MAX_BODY_BYTES) {
-        reject(new AppError("PHOTO_INVALID", "Request body is too large (maximum 6 MB)."));
-        req.destroy();
+        tooLarge = true;
         return;
       }
-      chunks.push(chunk);
+      if (!tooLarge) chunks.push(chunk);
     });
-    req.on("end", () => resolve(Buffer.concat(chunks)));
+    req.on("end", () => {
+      if (tooLarge) {
+        reject(new AppError("PHOTO_INVALID", "Request body is too large (maximum 6 MB)."));
+        return;
+      }
+      resolve(Buffer.concat(chunks));
+    });
     req.on("error", reject);
   });
 }
@@ -408,7 +414,7 @@ function pageRoutes(app: App): Route[] {
         return htmlResult(loginPage({ error: message, username: body.fields.username }), 401);
       }
     }),
-    makeRoute("GET", "/logout", (m) => {
+    makeRoute("POST", "/logout", (m) => {
       app.auth.logout(m.token);
       return { type: "redirect", status: 303, location: "/login", headers: { "set-cookie": clearedCookie() } };
     }),
@@ -600,6 +606,7 @@ function sendResult(res: ServerResponse, result: Result): void {
     res.writeHead(result.status, {
       "content-type": "text/html; charset=utf-8",
       "cache-control": "no-store",
+      "x-content-type-options": "nosniff",
       ...headers,
     });
     res.end(result.html);
@@ -613,15 +620,16 @@ function sendResult(res: ServerResponse, result: Result): void {
   res.writeHead(result.status, {
     "content-type": result.contentType,
     "content-length": String(result.data.length),
+    "x-content-type-options": "nosniff",
     ...headers,
   });
   res.end(result.data);
 }
 
-function csrfOriginOk(req: IncomingMessage): boolean {
+function csrfOriginOk(req: IncomingMessage, usesCookieAuth: boolean): boolean {
   if (req.method === "GET" || req.method === "HEAD") return true;
   const origin = req.headers.origin;
-  if (!origin) return true;
+  if (!origin) return !usesCookieAuth;
   try {
     return new URL(origin).host.toLowerCase() === String(req.headers.host ?? "").toLowerCase();
   } catch {
@@ -635,10 +643,12 @@ export function createRequestListener(app: App): (req: IncomingMessage, res: Ser
   return (req, res) => {
     void (async () => {
       const url = new URL(req.url ?? "/", `http://${req.headers.host ?? "localhost"}`);
-      const token = bearerToken(req) ?? readCookies(req)[SESSION_COOKIE] ?? null;
+      const bearer = bearerToken(req);
+      const cookieToken = bearer ? null : (readCookies(req)[SESSION_COOKIE] ?? null);
+      const token = bearer ?? cookieToken;
       const method = req.method ?? "GET";
 
-      if (!csrfOriginOk(req)) {
+      if (!csrfOriginOk(req, cookieToken !== null)) {
         sendResult(res, jsonResult({ error: { code: "FORBIDDEN", message: "Cross-origin request blocked." } }, 403));
         return;
       }

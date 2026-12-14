@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { AppError } from "../src/lib/errors.ts";
-import { addDays, book, enter, PHOTO, setup, today } from "./helpers.ts";
+import { addDays, book, enter, PHOTO, PNG_BYTES, setup, today } from "./helpers.ts";
 
 function codeOf(fn: () => unknown): string {
   try {
@@ -65,7 +65,7 @@ describe("security visit flow", () => {
     const first = ctx.app.visits.entry(ctx.security, booking.visit.id, PHOTO);
     ctx.clock.advanceMinutes(2);
     const second = ctx.app.visits.entry(ctx.security, booking.visit.id, {
-      data: Buffer.from("another-photo"),
+      data: PNG_BYTES,
       mimeType: "image/png",
     });
     expect(second.duplicate).toBe(true);
@@ -160,6 +160,7 @@ describe("security visit flow", () => {
     const exited = ctx.app.visits.exit(ctx.security, booking.visit.id);
     expect(exited.status).toBe("EXITED");
     expect(exited.returnAt).toBeNull();
+    expect(booking.interview.status).toBe("COMPLETED");
     const view = ctx.app.visits.get(ctx.hr, booking.visit.id);
     expect(view.completed).toBe(false);
     expect(view.incomplete).toBe(true);
@@ -219,6 +220,15 @@ describe("security visit flow", () => {
       second.visit.id,
     ]);
     expect(ctx.app.visits.expected(ctx.security, { date: addDays(today(ctx), 1) })).toEqual([]);
+  });
+
+  it("removes completed interviews from the available visitor list", () => {
+    const ctx = setup();
+    const booking = book(ctx);
+    enter(ctx, booking.visit.id);
+    ctx.app.visits.start(ctx.security, booking.visit.id);
+    ctx.app.visits.return(ctx.security, booking.visit.id);
+    expect(ctx.app.visits.expected(ctx.security)).toEqual([]);
   });
 
   it("returns the entry photo to staff only", () => {

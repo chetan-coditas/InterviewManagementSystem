@@ -26,16 +26,61 @@ export function toPublicUser(user: User): PublicUser {
   };
 }
 
+const LOGIN_WINDOW_MS = 15 * 60 * 1000;
+const MAX_FAILED_LOGINS = 5;
+
+interface LoginFailures {
+  count: number;
+  firstAt: number;
+}
+
+const loginFailures = new WeakMap<AppContext["store"], Map<string, LoginFailures>>();
+
+function failuresFor(store: AppContext["store"]): Map<string, LoginFailures> {
+  let failures = loginFailures.get(store);
+  if (!failures) {
+    failures = new Map();
+    loginFailures.set(store, failures);
+  }
+  return failures;
+}
+
+function recordLoginFailure(ctx: AppContext, username: string, now: Date): void {
+  const failures = failuresFor(ctx.store);
+  const key = username.toLowerCase();
+  const existing = failures.get(key);
+  if (!existing || now.getTime() - existing.firstAt >= LOGIN_WINDOW_MS) {
+    failures.set(key, { count: 1, firstAt: now.getTime() });
+  } else {
+    existing.count += 1;
+  }
+}
+
 export function login(ctx: AppContext, input: unknown): LoginResult {
   const { username, password } = validateLogin(input);
+  const now = ctx.clock();
+  const failures = failuresFor(ctx.store);
+  const key = username.toLowerCase();
+  const recent = failures.get(key);
+  if (recent && now.getTime() - recent.firstAt < LOGIN_WINDOW_MS && recent.count >= MAX_FAILED_LOGINS) {
+    throw new AppError(
+      "RATE_LIMITED",
+      "Too many failed sign-in attempts. Please wait and try again.",
+    );
+  }
+  if (recent && now.getTime() - recent.firstAt >= LOGIN_WINDOW_MS) {
+    failures.delete(key);
+  }
+
   const user = findUserByUsername(ctx.store, username);
   if (!user || !verifyPassword(password, user.passwordSalt, user.passwordHash)) {
+    recordLoginFailure(ctx, username, now);
     throw new AppError("INVALID_CREDENTIALS", "Invalid username or password.");
   }
   if (!user.active) {
     throw new AppError("ACCOUNT_DISABLED", "This account has been disabled.");
   }
-  const now = ctx.clock();
+  failures.delete(key);
   const session: Session = {
     token: createSessionToken(),
     userId: user.id,

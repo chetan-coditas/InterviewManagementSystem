@@ -11,7 +11,9 @@ const app = createApp({
 const server = createServer(app);
 server.listen(port, () => {
   console.log(`Interview Management System listening on http://localhost:${port}`);
-  console.log("Demo users: hr / hr12345 (HR admin), security / security12345 (Security)");
+  if (app.ctx.store.users.length > 0) {
+    console.log(`[seed] ${app.ctx.store.users.length} user account(s) seeded from the environment`);
+  }
 });
 
 if (process.env.DISABLE_WORKER !== "1") {

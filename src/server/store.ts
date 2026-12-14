@@ -33,10 +33,54 @@ export interface SeedUser {
   role: Role;
 }
 
-export const DEMO_USERS: SeedUser[] = [
-  { username: "hr", password: "hr12345", displayName: "HR Admin", role: "HR_ADMIN" },
-  { username: "security", password: "security12345", displayName: "Front Desk Security", role: "SECURITY" },
-];
+function envValue(env: NodeJS.ProcessEnv, names: readonly string[]): string | undefined {
+  for (const name of names) {
+    const value = env[name];
+    if (typeof value === "string" && value.trim() !== "") return value.trim();
+  }
+  return undefined;
+}
+
+/**
+ * Development seeding is opt-in. The flag is ignored in production so a
+ * deployment cannot accidentally create known accounts from `.env` leftovers.
+ */
+export function isDevSeedingEnabled(env: NodeJS.ProcessEnv = process.env): boolean {
+  if (env.NODE_ENV === "production") return false;
+  return env.IMS_SEED_DEV_USERS === "1" || env.SEED_DEV_USERS === "1";
+}
+
+/**
+ * Read the development accounts from the environment. There are deliberately no
+ * fallback credentials: enabling seeding without supplying every value fails
+ * loudly instead of shipping a default password.
+ */
+export function seedUsersFromEnv(env: NodeJS.ProcessEnv = process.env): SeedUser[] {
+  const hrUsername = envValue(env, ["IMS_HR_USERNAME", "HR_USERNAME"]);
+  const hrPassword = envValue(env, ["IMS_HR_PASSWORD", "HR_PASSWORD"]);
+  const securityUsername = envValue(env, ["IMS_SECURITY_USERNAME", "SECURITY_USERNAME"]);
+  const securityPassword = envValue(env, ["IMS_SECURITY_PASSWORD", "SECURITY_PASSWORD"]);
+  if (!hrUsername || !hrPassword || !securityUsername || !securityPassword) {
+    throw new Error(
+      "Development user seeding is enabled but credentials are missing. Set IMS_HR_USERNAME, IMS_HR_PASSWORD, IMS_SECURITY_USERNAME and IMS_SECURITY_PASSWORD.",
+    );
+  }
+  return [
+    {
+      username: hrUsername,
+      password: hrPassword,
+      displayName: envValue(env, ["IMS_HR_DISPLAY_NAME", "HR_DISPLAY_NAME"]) ?? "HR Admin",
+      role: "HR_ADMIN",
+    },
+    {
+      username: securityUsername,
+      password: securityPassword,
+      displayName:
+        envValue(env, ["IMS_SECURITY_DISPLAY_NAME", "SECURITY_DISPLAY_NAME"]) ?? "Front Desk Security",
+      role: "SECURITY",
+    },
+  ];
+}
 
 export const SESSION_TTL_MS = 8 * 60 * 60 * 1000;
 
@@ -53,7 +97,10 @@ export function createMemoryStore(options: { seedUsers?: boolean; users?: SeedUs
     sessions: [],
   };
   if (options.seedUsers !== false) {
-    for (const seed of options.users ?? DEMO_USERS) {
+    const seeds =
+      options.users ??
+      (options.seedUsers === true || isDevSeedingEnabled() ? seedUsersFromEnv() : []);
+    for (const seed of seeds) {
       const { hash, salt } = hashPassword(seed.password);
       store.users.push({
         id: randomUUID(),

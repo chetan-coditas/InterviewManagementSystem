@@ -94,6 +94,8 @@ export function recordEntry(
   }
 
   const photoData: PhotoInput = validatePhoto(photoInput);
+  const interview = findInterview(ctx.store, visit.interviewId);
+  if (!interview) throw new AppError("NOT_FOUND", `Interview ${visit.interviewId} was not found.`);
   const now = ctx.clock();
 
   const photo: Photo = {
@@ -114,6 +116,7 @@ export function recordEntry(
   visit.status = eventStatusAfter("ENTRY");
   visit.checkInAt = now;
   visit.checkInPhotoId = photo.id;
+  visit.durationSnapshotMinutes = interview.durationMinutes;
   visit.rowVersion += 1;
   visit.updatedAt = now;
   ctx.store.visitEvents.push({
@@ -189,6 +192,24 @@ export function startInterview(
   return visit;
 }
 
+function completeInterview(ctx: AppContext, visit: Visit, actor: User, now: Date): void {
+  const interview = findInterview(ctx.store, visit.interviewId);
+  if (!interview || interview.status !== "SCHEDULED") return;
+  const previous = { ...interview };
+  interview.status = "COMPLETED";
+  interview.updatedAt = now;
+  writeAudit(ctx.store, {
+    actorUserId: actor.id,
+    actorRole: actor.role,
+    action: "INTERVIEW_COMPLETED",
+    entityType: "Interview",
+    entityId: interview.id,
+    previousState: previous,
+    newState: interview,
+    occurredAt: now,
+  });
+}
+
 export function recordReturn(
   ctx: AppContext,
   actor: User,
@@ -216,6 +237,7 @@ export function recordReturn(
     note: null,
   });
   resolveAlertsForVisit(ctx, visit, now, actor.id, actor.role);
+  completeInterview(ctx, visit, actor, now);
   writeAudit(ctx.store, {
     actorUserId: actor.id,
     actorRole: actor.role,
@@ -259,6 +281,7 @@ export function recordExit(
     note: null,
   });
   resolveAlertsForVisit(ctx, visit, now, actor.id, actor.role);
+  completeInterview(ctx, visit, actor, now);
   writeAudit(ctx.store, {
     actorUserId: actor.id,
     actorRole: actor.role,
@@ -314,7 +337,13 @@ export function expectedVisits(
     const interview = findInterview(ctx.store, visit.interviewId);
     if (!interview) continue;
     if (interview.scheduledDate !== date) continue;
-    if (interview.status === "CANCELLED") continue;
+    if (
+      interview.status === "CANCELLED" ||
+      interview.status === "NO_SHOW" ||
+      interview.status === "COMPLETED"
+    ) {
+      continue;
+    }
     if (options.pendingOnly && visit.status !== "EXPECTED") continue;
     result.push({ visit: toVisitView(ctx, visit), pending: visit.status === "EXPECTED" });
   }

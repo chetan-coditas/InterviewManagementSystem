@@ -55,7 +55,7 @@ function bucketFor(view: VisitView): DashboardBucket {
     case "EXPECTED":
       return "EXPECTED";
     case "INSIDE":
-      return "INSIDE";
+      return view.overdue ? "IN_INTERVIEW_OVERDUE" : "INSIDE";
     case "IN_INTERVIEW":
       return view.overdue ? "IN_INTERVIEW_OVERDUE" : "IN_INTERVIEW_ON_TIME";
     case "RETURNED":
@@ -141,7 +141,9 @@ export function getDashboard(
     }
     if (view.status === "IN_INTERVIEW") {
       inInterview.push(view);
-      if (view.overdue) overdueCandidates.push(view);
+    }
+    if ((view.status === "INSIDE" || view.status === "IN_INTERVIEW") && view.overdue) {
+      overdueCandidates.push(view);
     }
   }
   insideCandidates.sort(byTime);
@@ -150,12 +152,12 @@ export function getDashboard(
 
   const completedInterviews: VisitView[] = [];
   for (const visit of ctx.store.visits) {
-    if (!visit.returnAt) continue;
     const interview = findInterview(ctx.store, visit.interviewId);
-    if (!interview) continue;
+    if (!interview || interview.status !== "COMPLETED") continue;
+    const closedAt = visit.returnAt ?? visit.exitAt;
     if (
       interview.scheduledDate === date ||
-      formatDateInTz(visit.returnAt, ctx.timezone) === date
+      (closedAt !== null && formatDateInTz(closedAt, ctx.timezone) === date)
     ) {
       completedInterviews.push(toVisitView(ctx, visit, now));
     }

@@ -82,7 +82,7 @@ function layout(options: {
 <title>${escapeHtml(title)} · Interview Management</title><style>${STYLES}</style></head>
 <body><header class="top"><div class="brand">Interview Management <small>Front office</small></div>
 <nav class="main">${nav.join("")}</nav>
-<div class="userbox"><span>${escapeHtml(user.displayName)} · ${escapeHtml(user.role === "HR_ADMIN" ? "HR Admin" : "Security")}</span><a href="/logout" style="color:#fff">Sign out</a></div>
+<div class="userbox"><span>${escapeHtml(user.displayName)} · ${escapeHtml(user.role === "HR_ADMIN" ? "HR Admin" : "Security")}</span><form method="post" action="/logout" class="inline"><button type="submit" style="background:none;padding:0;color:#fff;font-weight:600">Sign out</button></form></div>
 </header><main>${body}</main></body></html>`;
 }
 
@@ -96,7 +96,7 @@ ${options.error ? `<div class="errors">${escapeHtml(options.error)}</div>` : ""}
 <div class="field"><label for="username">Username</label><input id="username" name="username" value="${escapeHtml(options.username ?? "")}" autocomplete="username" required></div>
 <div class="field"><label for="password">Password</label><input id="password" type="password" name="password" autocomplete="current-password" required></div>
 <button type="submit">Sign in</button></form>
-<small class="help">Demo accounts: <code>hr / hr12345</code> and <code>security / security12345</code></small>
+<small class="help">Accounts are provisioned by your administrator.</small>
 </div></div></body></html>`;
 }
 
