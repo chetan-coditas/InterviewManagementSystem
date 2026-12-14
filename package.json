@@ -1,0 +1,24 @@
+{
+  "name": "interview-management-system",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Interview candidate and office visitor management dashboard (HR + Security).",
+  "type": "module",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "dev": "node --watch --experimental-strip-types src/server/index.ts",
+    "start": "node --experimental-strip-types src/server/index.ts",
+    "build": "tsc --noEmit",
+    "typecheck": "tsc --noEmit",
+    "lint": "tsc --noEmit",
+    "test": "vitest run",
+    "test:watch": "vitest"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.2",
+    "typescript": "^5.7.2",
+    "vitest": "^2.1.8"
+  }
+}
